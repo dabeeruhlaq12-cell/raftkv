@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # A larger nightly sweep: new seeds every night.
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Format and lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo test --locked --release
+
+  simulation:
+    name: Simulation (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ReadIndex, all faults
+            args: --seeds 0..5000
+          - name: leases, bounded drift, no pauses
+            args: --lease --no-pause --drift 0.1 --seeds 0..2000
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo build --locked --release --bin raftkv-sim
+      - name: Sweep seeds
+        run: ./target/release/raftkv-sim ${{ matrix.args }} --quiet --keep-going
+
+  nightly-sweep:
+    name: Nightly sweep (fresh seeds)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo build --locked --release --bin raftkv-sim
+      - name: Sweep 20,000 seeds starting from today's date
+        run: |
+          start=$(( $(date +%s) / 86400 * 20000 ))
+          ./target/release/raftkv-sim --seeds ${start}..$(( start + 20000 )) --quiet --keep-going
+
+  mutations:
+    name: Planted bugs are caught
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo build --locked --release --bin raftkv-sim
+      - name: Detection table
+        run: ./target/release/raftkv-sim --mutations --seeds 0..400 | tee -a "$GITHUB_STEP_SUMMARY"

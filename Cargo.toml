@@ -1,0 +1,19 @@
+[package]
+name = "raftkv"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "A Raft-replicated key-value store with deterministic fault simulation and a linearizability checker"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/dabeeruhlaq12-cell/raftkv"
+keywords = ["raft", "consensus", "distributed-systems", "linearizability", "simulation"]
+categories = ["database-implementations", "network-programming"]
+
+[dependencies]
+
+[profile.release]
+debug = 1
+
+[profile.test]
+opt-level = 2
